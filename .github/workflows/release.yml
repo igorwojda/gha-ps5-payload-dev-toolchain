@@ -1,0 +1,27 @@
+name: Release
+
+on:
+  push:
+    branches: [main]
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Release
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Compute version
+        id: version
+        uses: igorwojda/gha-release/next-version@v1
+
+      - name: Publish release, move major tag
+        uses: igorwojda/gha-release/publish@v1
+        with:
+          tag: ${{ steps.version.outputs.tag }}
+          move-major-tag: true

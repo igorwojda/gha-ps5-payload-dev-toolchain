@@ -1,0 +1,70 @@
+name: Test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: test-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  # A project as a user sets it up: the latest ps5-payload-dev-toolchain
+  # release's wrapper and properties in a subfolder. The action installs into
+  # an empty cache, then runs again and must restore it; a payload built with
+  # $PS5_PAYLOAD_SDK proves the exported variables work.
+  test:
+    name: Test on ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Ubuntu
+            os: ubuntu-24.04
+          - name: macOS
+            os: macos-15
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up a project with the latest toolchain release
+        run: |
+          mkdir project
+          cd project
+          base=https://github.com/igorwojda/ps5-payload-dev-toolchain/releases/latest/download
+          curl -fsSLO "$base/ps5toolchainw"
+          curl -fsSLO "$base/ps5-payload-dev-toolchain.properties"
+          chmod +x ps5toolchainw
+          # A cache key unique to this run, so the first install starts empty.
+          echo "# run ${{ github.run_id }}-${{ github.run_attempt }}" >> ps5-payload-dev-toolchain.properties
+          printf '#include <stdio.h>\nint main(void) { printf("hello\\n"); return 0; }\n' > hello.c
+
+      - name: Install into an empty cache
+        id: first
+        uses: ./
+        with:
+          working-directory: project
+
+      - name: Install again from the cache
+        id: second
+        uses: ./
+        with:
+          working-directory: project
+
+      - name: Check the cache was used and the SDK builds a payload
+        env:
+          FIRST_HIT: ${{ steps.first.outputs.cache-hit }}
+          SECOND_HIT: ${{ steps.second.outputs.cache-hit }}
+          SDK: ${{ steps.second.outputs.sdk }}
+        run: |
+          [ "$FIRST_HIT" = false ] || { echo "::error::The first run hit a cache"; exit 1; }
+          [ "$SECOND_HIT" = true ] || { echo "::error::The second run missed the cache"; exit 1; }
+          [ "$SDK" = "$PS5_PAYLOAD_SDK" ] || { echo "::error::Output sdk differs from PS5_PAYLOAD_SDK"; exit 1; }
+          "$PS5_PAYLOAD_SDK/bin/prospero-clang" -o hello.elf project/hello.c
+          file hello.elf
+          grep -q 'ELF 64-bit LSB .*x86-64.*FreeBSD' <<< "$(file hello.elf)"
