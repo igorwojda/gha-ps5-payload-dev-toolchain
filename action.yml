@@ -1,10 +1,5 @@
 name: Set up PS5 payload toolchain
-description: >
-  Installs the PS5 payload SDK and LLVM pinned in a project's
-  ps5-payload-dev-toolchain.properties, through its ps5toolchainw wrapper,
-  caches them between runs, and sets PS5_PAYLOAD_SDK, LLVM_CONFIG, PATH and
-  LD_LIBRARY_PATH for the rest of the job.
-  https://github.com/igorwojda/ps5-payload-dev-toolchain
+description: Installs and caches the PS5 payload SDK and LLVM pinned by ps5-payload-dev-toolchain, and sets PS5_PAYLOAD_SDK
 branding:
   icon: download
   color: blue
