@@ -67,4 +67,4 @@ jobs:
           [ "$SDK" = "$PS5_PAYLOAD_SDK" ] || { echo "::error::Output sdk differs from PS5_PAYLOAD_SDK"; exit 1; }
           "$PS5_PAYLOAD_SDK/bin/prospero-clang" -o hello.elf project/hello.c
           file hello.elf
-          file hello.elf | grep -q 'ELF 64-bit LSB .*x86-64.*FreeBSD'
+          grep -q 'ELF 64-bit LSB .*x86-64.*FreeBSD' <<< "$(file hello.elf)"
