@@ -1,0 +1,85 @@
+name: Set up PS5 payload toolchain
+description: >
+  Installs the PS5 payload SDK and LLVM pinned in a project's
+  ps5-payload-dev-toolchain.properties, through its ps5toolchainw wrapper,
+  caches them between runs, and sets PS5_PAYLOAD_SDK, LLVM_CONFIG, PATH and
+  LD_LIBRARY_PATH for the rest of the job.
+  https://github.com/igorwojda/ps5-payload-dev-toolchain
+branding:
+  icon: download
+  color: blue
+
+inputs:
+  working-directory:
+    description: Folder that holds ps5toolchainw and ps5-payload-dev-toolchain.properties.
+    default: .
+  cache:
+    description: "`false` skips the cache: every run downloads the SDK and LLVM."
+    default: "true"
+  token:
+    description: >
+      Token for GitHub's API, which ps5toolchainw reads a checksum from the
+      first time. Without one, GitHub allows 60 requests an hour.
+    default: ${{ github.token }}
+
+outputs:
+  sdk:
+    description: Path of the PS5 payload SDK (also set as PS5_PAYLOAD_SDK).
+    value: ${{ steps.install.outputs.sdk }}
+  cache-hit:
+    description: "`true` when the SDK and LLVM came from the cache."
+    value: ${{ steps.restore.outputs.cache-hit == 'true' }}
+
+runs:
+  using: composite
+  steps:
+    - name: Check the project has the wrapper
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      run: |
+        for f in ps5toolchainw ps5-payload-dev-toolchain.properties; do
+          if [ ! -f "$f" ]; then
+            echo "::error::$f not found in ${{ inputs.working-directory }}. Add it to the project: https://github.com/igorwojda/ps5-payload-dev-toolchain#add-it-to-a-project"
+            exit 1
+          fi
+        done
+
+    # ~/.ps5-payload-sdk holds the SDK, LLVM on Linux and the toolchain script.
+    # A version change in the properties file misses the key, so the new
+    # versions download once and are saved under the new key, without the old.
+    - name: Restore the toolchain cache
+      id: restore
+      if: inputs.cache == 'true'
+      uses: actions/cache/restore@v6
+      with:
+        path: ~/.ps5-payload-sdk
+        key: ps5-payload-dev-toolchain-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles(format('{0}/ps5-payload-dev-toolchain.properties', inputs.working-directory)) }}
+
+    - name: Install the SDK and LLVM
+      id: install
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        GITHUB_TOKEN: ${{ inputs.token }}
+      run: |
+        bash ./ps5toolchainw install
+        # The same variables the Makefile line sets, for every later step.
+        before=$PATH
+        eval "$(bash ./ps5toolchainw env)"
+        {
+          echo "PS5_PAYLOAD_SDK=$PS5_PAYLOAD_SDK"
+          echo "LLVM_CONFIG=$LLVM_CONFIG"
+          if [ -n "${LD_LIBRARY_PATH:-}" ]; then echo "LD_LIBRARY_PATH=$LD_LIBRARY_PATH"; fi
+        } >> "$GITHUB_ENV"
+        added=${PATH%"$before"}
+        added=${added%:}
+        if [ -n "$added" ]; then echo "$added" >> "$GITHUB_PATH"; fi
+        echo "sdk=$PS5_PAYLOAD_SDK" >> "$GITHUB_OUTPUT"
+        echo "PS5 payload SDK: $PS5_PAYLOAD_SDK"
+
+    - name: Save the toolchain cache
+      if: inputs.cache == 'true' && steps.restore.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v6
+      with:
+        path: ~/.ps5-payload-sdk
+        key: ${{ steps.restore.outputs.cache-primary-key }}
