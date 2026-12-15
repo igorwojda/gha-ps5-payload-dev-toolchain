@@ -16,7 +16,9 @@ permissions:
 jobs:
   # A project as a user sets it up: the latest ps5-payload-dev-toolchain
   # release's wrapper and properties in a subfolder. The action installs into
-  # an empty cache, then runs again and must restore it; a payload built with
+  # an empty cache (an empty SDK folder must not pass for an installed SDK),
+  # runs again and must find the toolchain already there, then runs once more
+  # without it and must restore the cache; a payload built with
   # $PS5_PAYLOAD_SDK proves the exported variables work.
   test:
     name: Test on ${{ matrix.name }}
@@ -43,6 +45,8 @@ jobs:
           # A cache key unique to this run, so the first install starts empty.
           echo "# run ${{ github.run_id }}-${{ github.run_attempt }}" >> ps5-payload-dev-toolchain.properties
           printf '#include <stdio.h>\nint main(void) { printf("hello\\n"); return 0; }\n' > hello.c
+          # The pinned SDK's folder, but empty.
+          mkdir -p ~/.ps5-payload-sdk/sdk/"$(sed -n 's/^ps5PayloadDev=//p' ps5-payload-dev-toolchain.properties)"
 
       - name: Install into an empty cache
         id: first
@@ -50,20 +54,32 @@ jobs:
         with:
           working-directory: project
 
-      - name: Install again from the cache
+      - name: Install again with the toolchain already there
         id: second
         uses: ./
         with:
           working-directory: project
 
-      - name: Check the cache was used and the SDK builds a payload
+      - name: Remove the installed toolchain
+        run: rm -rf ~/.ps5-payload-sdk
+
+      - name: Install again from the cache
+        id: third
+        uses: ./
+        with:
+          working-directory: project
+
+      - name: Check each run's source and that the SDK builds a payload
         env:
-          FIRST_HIT: ${{ steps.first.outputs.cache-hit }}
-          SECOND_HIT: ${{ steps.second.outputs.cache-hit }}
-          SDK: ${{ steps.second.outputs.sdk }}
+          FIRST: ${{ steps.first.outputs.cache-hit }}/${{ steps.first.outputs.preinstalled }}
+          SECOND: ${{ steps.second.outputs.cache-hit }}/${{ steps.second.outputs.preinstalled }}
+          THIRD: ${{ steps.third.outputs.cache-hit }}/${{ steps.third.outputs.preinstalled }}
+          SDK: ${{ steps.third.outputs.sdk }}
         run: |
-          [ "$FIRST_HIT" = false ] || { echo "::error::The first run hit a cache"; exit 1; }
-          [ "$SECOND_HIT" = true ] || { echo "::error::The second run missed the cache"; exit 1; }
+          # cache-hit/preinstalled
+          [ "$FIRST" = false/false ] || { echo "::error::The first run should install, got $FIRST"; exit 1; }
+          [ "$SECOND" = true/true ] || { echo "::error::The second run should use the preinstalled toolchain, got $SECOND"; exit 1; }
+          [ "$THIRD" = true/false ] || { echo "::error::The third run should restore the cache, got $THIRD"; exit 1; }
           [ "$SDK" = "$PS5_PAYLOAD_SDK" ] || { echo "::error::Output sdk differs from PS5_PAYLOAD_SDK"; exit 1; }
           "$PS5_PAYLOAD_SDK/bin/prospero-clang" -o hello.elf project/hello.c
           file hello.elf

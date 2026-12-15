@@ -25,6 +25,13 @@ The first run downloads the SDK and LLVM and caches them, keyed by the
 properties file. Later runs restore them in a few seconds. A version change in
 the properties file downloads the new versions once.
 
+A self-hosted runner that keeps `~/.ps5-payload-sdk` between jobs skips the
+cache: when the folder already holds the SDK and LLVM the properties file pins
+(the same checks `ps5toolchainw` makes, not just that the folder exists), the
+action logs `Using the preinstalled PS5 payload SDK ...` and neither restores,
+installs nor saves anything. So the SDK is not stored a second time in the
+repository's actions cache.
+
 After the action, every step has:
 
 | Variable | Value |
@@ -47,7 +54,8 @@ After the action, every step has:
 | Output | Value |
 | :--- | :--- |
 | `sdk` | Path of the PS5 payload SDK. |
-| `cache-hit` | `true` when the SDK and LLVM came from the cache. |
+| `cache-hit` | `true` when the SDK and LLVM came from the cache or were already on the runner. |
+| `preinstalled` | `true` when the runner already had the pinned SDK and LLVM, so the cache was not used. |
 
 ## Runners
 

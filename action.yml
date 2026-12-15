@@ -22,8 +22,11 @@ outputs:
     description: Path of the PS5 payload SDK (also set as PS5_PAYLOAD_SDK).
     value: ${{ steps.install.outputs.sdk }}
   cache-hit:
-    description: "`true` when the SDK and LLVM came from the cache."
-    value: ${{ steps.restore.outputs.cache-hit == 'true' }}
+    description: "`true` when the SDK and LLVM came from the cache or were already on the runner."
+    value: ${{ steps.preinstalled.outputs.found == 'true' || steps.restore.outputs.cache-hit == 'true' }}
+  preinstalled:
+    description: "`true` when the runner already had the pinned SDK and LLVM, so the cache was not used."
+    value: ${{ steps.preinstalled.outputs.found == 'true' }}
 
 runs:
   using: composite
@@ -39,12 +42,52 @@ runs:
           fi
         done
 
+    # A self-hosted runner may keep ~/.ps5-payload-sdk between jobs (Runner
+    # Forge clones it from its own cache). When it holds what the properties
+    # file pins, the actions cache would only store a second copy. The checks
+    # are the toolchain's own: the pinned wrapper script, the SDK keyed by its
+    # version, and an LLVM that runs and passes the toolchain's version check
+    # (same major; apt.llvm.org and Homebrew only offer its latest patch).
+    - name: Look for a preinstalled toolchain
+      id: preinstalled
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      run: |
+        props=ps5-payload-dev-toolchain.properties
+        prop() { sed -n "s/^[[:space:]]*$1[[:space:]]*=//p" "$props" | tail -n 1 | sed 's/#.*//' | tr -d '[:space:]'; }
+        home=${PS5_PAYLOAD_SDK_HOME:-$HOME/.ps5-payload-sdk}
+        llvm_version=$(prop llvmVersion)
+        llvm_major=${llvm_version%%.*}
+        found=false
+        # Without the pinned wrapper script, resolve would download it.
+        if [ -x "$home/wrapper/$(prop toolchainVersion)/toolchain.sh" ]; then
+          # Where the toolchain keeps the pinned versions (downloads nothing).
+          sdk='' llvm_config='' llvm_lib_dir=''
+          while IFS='=' read -r key value; do
+            case $key in
+              PS5_PAYLOAD_SDK) sdk=$value ;;
+              LLVM_CONFIG) llvm_config=$value ;;
+              LLVM_LIB_DIR) llvm_lib_dir=$value ;;
+            esac
+          done < <(bash ./ps5toolchainw resolve)
+          # macOS: the SDK also needs Homebrew's ld.lld next to llvm@<major>.
+          lld_ok=true
+          if [ "$(uname -s)" = Darwin ] && [ ! -x "${llvm_config%/opt/*}/bin/ld.lld" ]; then lld_ok=false; fi
+          if [ -x "$sdk/bin/prospero-clang" ] && [ -x "$llvm_config" ] && $lld_ok \
+            && installed=$(LD_LIBRARY_PATH="$llvm_lib_dir${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" "$llvm_config" --version 2> /dev/null) \
+            && [ "${installed%%.*}" = "$llvm_major" ]; then
+            found=true
+            echo "Using the preinstalled PS5 payload SDK $(prop ps5PayloadDev) and LLVM ${installed%%[!0-9.]*} in $home; skipping the cache"
+          fi
+        fi
+        echo "found=$found" >> "$GITHUB_OUTPUT"
+
     # ~/.ps5-payload-sdk holds the SDK, LLVM on Linux and the toolchain script.
     # A version change in the properties file misses the key, so the new
     # versions download once and are saved under the new key, without the old.
     - name: Restore the toolchain cache
       id: restore
-      if: inputs.cache == 'true'
+      if: inputs.cache == 'true' && steps.preinstalled.outputs.found != 'true'
       uses: actions/cache/restore@v6
       with:
         path: ~/.ps5-payload-sdk
@@ -56,8 +99,9 @@ runs:
       working-directory: ${{ inputs.working-directory }}
       env:
         GITHUB_TOKEN: ${{ inputs.token }}
+        PREINSTALLED: ${{ steps.preinstalled.outputs.found }}
       run: |
-        bash ./ps5toolchainw install
+        if [ "$PREINSTALLED" != true ]; then bash ./ps5toolchainw install; fi
         # The same variables the Makefile line sets, for every later step.
         before=$PATH
         eval "$(bash ./ps5toolchainw env)"
@@ -73,7 +117,7 @@ runs:
         echo "PS5 payload SDK: $PS5_PAYLOAD_SDK"
 
     - name: Save the toolchain cache
-      if: inputs.cache == 'true' && steps.restore.outputs.cache-hit != 'true'
+      if: inputs.cache == 'true' && steps.preinstalled.outputs.found != 'true' && steps.restore.outputs.cache-hit != 'true'
       uses: actions/cache/save@v6
       with:
         path: ~/.ps5-payload-sdk
