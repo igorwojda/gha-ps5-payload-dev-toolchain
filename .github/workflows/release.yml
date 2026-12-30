@@ -18,10 +18,10 @@ jobs:
     steps:
       - name: Compute version
         id: version
-        uses: igorwojda/gha-release/next-version@v1
+        uses: igorwojda/gha-release/next-version@24307e76245e84811e9c7213bf5444f6d8d33382 # v1
 
       - name: Publish release, move major tag
-        uses: igorwojda/gha-release/publish@v1
+        uses: igorwojda/gha-release/publish@24307e76245e84811e9c7213bf5444f6d8d33382 # v1
         with:
           tag: ${{ steps.version.outputs.tag }}
           move-major-tag: true
