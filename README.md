@@ -64,7 +64,9 @@ On macOS, LLVM comes from Homebrew and is not cached; the SDK is.
 
 ## Releases
 
-Every merge to `main` publishes the next patch release and moves the `v1` tag.
+Every merge to `dev` publishes a new patch release. After publication, the
+workflow advances `main` to the exact versioned commit. Use `@v1` for updates
+within that major version, or pin the full commit SHA for a fixed version.
 
 ## License
 
