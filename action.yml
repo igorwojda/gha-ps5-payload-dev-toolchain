@@ -88,7 +88,7 @@ runs:
     - name: Restore the toolchain cache
       id: restore
       if: inputs.cache == 'true' && steps.preinstalled.outputs.found != 'true'
-      uses: actions/cache/restore@v6
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
       with:
         path: ~/.ps5-payload-sdk
         key: ps5-payload-dev-toolchain-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles(format('{0}/ps5-payload-dev-toolchain.properties', inputs.working-directory)) }}
@@ -118,7 +118,7 @@ runs:
 
     - name: Save the toolchain cache
       if: inputs.cache == 'true' && steps.preinstalled.outputs.found != 'true' && steps.restore.outputs.cache-hit != 'true'
-      uses: actions/cache/save@v6
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
       with:
         path: ~/.ps5-payload-sdk
         key: ${{ steps.restore.outputs.cache-primary-key }}
